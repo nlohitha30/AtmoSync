@@ -1,236 +1,359 @@
 
-Kafka End-to-End Integration Testing
 
-1. Overview
+# Kafka End-to-End Integration Testing
 
-This document describes the Kafka end-to-end integration testing performed for the AtmoSync project.
 
-The testing verifies:
 
-Kafka broker connectivity.
+## 1. Overview
 
-Sensor data production using the Python Kafka producer.
 
-Message delivery to the Kafka topic.
 
-Message verification using the Kafka consumer.
+This document describes the Kafka end-to-end testing and Kafka-to-Snowflake integration implemented in the AtmoSync project.
 
-Sensor data validation for valid and invalid inputs.
 
-2. Kafka Environment Setup
 
-Kafka Version: Apache Kafka 4.4.0
+The testing and integration workflow covers:
 
-Docker Image: apache/kafka:4.4.0
 
-Container Name: atmosync-kafka
 
-Kafka Broker: localhost:9092
+\- Kafka broker connectivity.
 
-Kafka Topic: atmosync-sensor-data
+\- Sensor data production using the Python Kafka producer.
 
-Start Kafka Broker
+\- Message delivery and consumption.
 
-Pull the Kafka Docker image:
+\- Sensor data validation.
 
-docker pull apache/kafka:4.4.0
+\- Insertion of validated Kafka messages into Snowflake.
 
-Start the Kafka container:
+\- Manual Kafka offset management.
 
-docker run -d --name atmosync-kafka -p 9092:9092 apache/kafka:4.4.0
+\- Error handling and database transaction rollback.
 
-Verify the running container:
+\- Automated testing of the integration.
 
-docker ps
 
-Verify Kafka Topic
 
-docker exec -it atmosync-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list
+## 2. Kafka Environment
 
-Expected topic:
 
-__consumer_offsets
-atmosync-sensor-data
 
-3. Kafka Producer Testing
+Historical Docker-based Kafka testing configuration:
 
-Producer file: src/kafka_producer.py
+
+
+\- Kafka Version: Apache Kafka 4.4.0
+
+\- Docker Image: apache/kafka:4.4.0
+
+\- Container Name: atmosync-kafka
+
+\- Published Port: 9092
+
+\- Topic: atmosync-sensor-data
+
+
+
+The Docker-based broker testing used port 9092.
+
+
+
+### Current Python Consumer Configuration
+
+
+
+The Kafka consumer uses the following configuration:
+
+
+
+\- Default Kafka Broker: localhost:9094
+
+\- Kafka Topic: atmosync-sensor-data
+
+\- Consumer Group: atmosync-consumer-group
+
+\- Offset Management: Manual commits
+
+
+
+The broker address can also be configured through the KAFKA\_SERVER environment variable.
+
+
+
+## 3. Kafka Producer Testing
+
+
+
+Producer file: `src/kafka\_producer.py`
+
+
 
 Run the producer:
 
-python src/kafka_producer.py
+
+
+```bash
+
+python src/kafka\_producer.py
+
+```
+
+
 
 The producer generates sensor readings containing:
 
-container_id
 
-commodity
 
-temperature_c
+\- container\_id
 
-humidity_pct
+\- commodity
 
-vibration
+\- temperature\_c
 
-timestamp
+\- humidity\_pct
 
-The producer sends these readings as JSON messages to the Kafka topic atmosync-sensor-data.
+\- vibration
 
-Result: Producer successfully sent sensor messages to Kafka.
+\- timestamp
 
-4. Kafka Consumer Testing
 
-Run the Kafka console consumer:
 
-docker exec -it atmosync-kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic atmosync-sensor-data --from-beginning
+Sensor readings are serialized as JSON and sent to the Kafka topic `atmosync-sensor-data`.
 
-Successful Message Verification
 
-The consumer successfully received JSON sensor messages.
 
-Sample verified reading:
+## 4. Kafka Consumer and Sensor Validation
 
-{
-  "container_id": "CONT004",
-  "commodity": "Coffee",
-  "temperature_c": 26.44,
-  "humidity_pct": 55.09,
-  "vibration": 3.17,
-  "timestamp": "2026-11-13T15:37:16.330798+00:00"
-}
 
-Other received readings included:
 
-CONT002 – Wheat
+Consumer file: `src/kafka\_consumer.py`
 
-CONT003 – Corn
 
-CONT001 – Rice
 
-CONT004 – Coffee
+Validator file: `src/sensor\_data\_validator.py`
 
-Result: Successfully verified that sensor messages were delivered to the Kafka topic and retrieved by the consumer.
 
-5. Sensor Data Validation Testing
 
-Validator file: src/sensor_data_validator.py
+Test file: `tests/test\_sensor\_data\_validator.py`
 
-Test file: tests/test_sensor_data_validator.py
 
-The sensor data validator checks whether incoming sensor readings contain valid fields and values.
 
-Test Cases
+The consumer receives Kafka messages, deserializes JSON data and validates the sensor readings.
 
-Test Case
 
-Expected Result
 
-Valid sensor data
+Invalid messages are rejected. Valid messages proceed to the Snowflake insertion process.
 
-PASS
 
-Missing required field
 
-PASS
+### Sensor Validation Test Cases
 
-Humidity value -10
 
-PASS
 
-Humidity value 101
+\- Valid sensor data.
 
-PASS
+\- Missing required field.
 
-Negative vibration
+\- Humidity below the allowed range.
 
-PASS
+\- Humidity above the allowed range.
 
-PASS means the test successfully verified the expected validation behavior. Invalid input values are correctly rejected by the validator.
+\- Negative vibration.
 
-Execute Tests
 
-pytest -v tests/test_sensor_data_validator.py
 
-Test Execution Result
+Execute the tests:
 
-tests/test_sensor_data_validator.py::test_valid_sensor_data PASSED
-tests/test_sensor_data_validator.py::test_missing_required_field PASSED
-tests/test_sensor_data_validator.py::test_invalid_humidity[-10] PASSED
-tests/test_sensor_data_validator.py::test_invalid_humidity[101] PASSED
-tests/test_sensor_data_validator.py::test_negative_vibration PASSED
 
-===================== 5 passed in 0.07s =====================
 
-Result: All five sensor data validation tests passed successfully.
+```bash
 
-6. Docker Network Configuration and Limitations
+python -m pytest tests/test\_sensor\_data\_validator.py -v
 
-Kafka was deployed using Docker with the following configuration:
+```
 
-Container name: atmosync-kafka
 
-Published port: 9092:9092
 
-Kafka image: apache/kafka:4.4.0
+Result: 5 sensor validation tests passed.
 
-Bootstrap address used by the host-based Python producer: localhost:9092
 
-The container was started without an explicit --network option. Therefore, Docker's default bridge network was used.
 
-Network Limitations
+## 5. Kafka-to-Snowflake Integration
 
-The Kafka port must be published to allow the host application to connect.
 
-localhost refers to the host when used by the host-based producer.
 
-Inside another container, localhost refers to that container itself, not the Kafka broker.
+Integration file: `src/kafka\_to\_snowflake.py`
 
-The current setup does not configure a dedicated user-defined Docker network or Docker Compose environment.
 
-Container-to-container communication and advertised-listener configuration have not been independently verified.
 
-A dedicated Docker network and appropriate Kafka listener configuration would be required for a fully containerized producer-consumer deployment.
+The Kafka consumer integrates with Snowflake to store validated sensor readings.
 
-7. Kafka-to-Snowflake Integration Status
 
-Status: Pending
 
-Kafka producer and consumer testing has been completed successfully.
+Target Snowflake table:
 
-However, the complete Kafka-to-Snowflake integration is still pending.
 
-The following work remains:
 
-Connect the Kafka consumer or streaming process to Snowflake.
+`ATMOSYNC\_DB.RAW\_DATA.SENSOR\_DATA`
 
-Configure the Snowflake connection.
 
-Transfer Kafka sensor messages into Snowflake tables.
 
-Verify successful data insertion and retrieval.
+### Processing Workflow
 
-The Kafka-to-Snowflake integration has not yet been completed or verified.
 
-8. Final Conclusion
 
-Kafka end-to-end testing was successfully performed for the AtmoSync project.
+1\. The Kafka consumer receives a sensor message.
 
-The following activities were completed:
+2\. The message is deserialized and validated.
 
-Kafka broker started using Docker.
+3\. Invalid messages are rejected.
 
-Kafka topic verified successfully.
+4\. Valid sensor records are inserted into Snowflake.
 
-Python Kafka producer executed.
+5\. The database transaction is committed after successful insertion.
 
-Sensor messages received and verified using the Kafka consumer.
+6\. The Kafka offset is committed only after successful database insertion.
 
-Valid and invalid sensor data validation tested.
+7\. If insertion fails, the database transaction is rolled back and the Kafka offset is not committed.
 
-All five validation tests passed.
 
-Testing process and results documented.
 
+The consumer uses manual offset commits to prevent messages from being acknowledged before successful database insertion.
 
 
-Overall Result: Kafka producer, consumer, and sensor data validation testing completed successfully.
+
+### Error Handling
+
+
+
+\- Invalid sensor messages are rejected.
+
+\- Database insertion failures trigger transaction rollback.
+
+\- Kafka offsets are not committed when database insertion fails.
+
+\- The consumer can retry the uncommitted message after restart.
+
+\- Database cursors and connections are closed after processing.
+
+
+
+## 6. Live Integration Verification
+
+
+
+The Kafka-to-Snowflake integration was verified on November 25, 2026.
+
+
+
+A test sensor message for container CONT002 carrying Wheat sensor data was sent through Kafka.
+
+
+
+The consumer reported:
+
+
+
+\- Sensor record inserted successfully.
+
+\- Kafka message successfully processed.
+
+
+
+The corresponding sensor record was retrieved from the Snowflake SENSOR\_DATA table.
+
+
+
+This confirmed successful Kafka message consumption and Snowflake insertion.
+
+
+
+## 7. Automated Test Coverage
+
+
+
+The project contains automated tests for the following modules:
+
+
+
+| Test Module | Test Cases |
+
+|---|---:|
+
+| Commodity Price Analysis | 11 |
+
+| Kafka Consumer | 8 |
+
+| Kafka-to-Snowflake | 3 |
+
+| Net Profit Calculator | 5 |
+
+| Sensor Data Validator | 3 |
+
+| Spoilage Risk | 10 |
+
+| \*\*Total\*\* | \*\*40\*\* |
+
+
+
+Note: The sensor validator has three pytest test functions; the parametrized humidity test produces two test cases, resulting in five validation test executions in the earlier targeted validation run.
+
+
+
+Run the complete test suite:
+
+
+
+```bash
+
+python -m pytest -v
+
+```
+
+
+
+### Latest Full Test Result
+
+
+
+Execution date: November 28, 2026
+
+
+
+Result:
+
+
+
+`40 passed, 218 warnings in 9.00s`
+
+
+
+All 40 automated tests passed successfully.
+
+
+
+The warnings were dependency deprecation warnings from the Kafka library and importlib resources.
+
+
+
+## 8. Final Conclusion
+
+
+
+Kafka end-to-end testing and Kafka-to-Snowflake integration have been implemented and verified in AtmoSync.
+
+
+
+The integration successfully transfers validated Kafka sensor messages into Snowflake.
+
+
+
+Manual offset commits ensure that messages are acknowledged only after successful database insertion.
+
+
+
+Automated tests cover sensor validation, Kafka consumer behavior, Snowflake insertion, rollback handling and other project modules.
+
+
+
+Overall Result: Kafka-to-Snowflake integration successfully implemented, live verified and supported by 40 passing automated tests.
