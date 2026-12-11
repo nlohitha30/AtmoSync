@@ -1,5 +1,6 @@
 
 import csv
+import math
 from datetime import datetime
 
 FILE_PATH = "data/raw/commodity_prices.csv"
@@ -13,6 +14,7 @@ REQUIRED_COLUMNS = [
     "PRICE_DATE",
     "DATA_SOURCE"
 ]
+
 
 def validate_commodity_prices():
     valid_records = 0
@@ -29,13 +31,18 @@ def validate_commodity_prices():
 
         for row_number, row in enumerate(reader, start=2):
             try:
-                if any(not row[column].strip() for column in REQUIRED_COLUMNS):
+                if any(
+                    not (row.get(column) or "").strip()
+                    for column in REQUIRED_COLUMNS
+                ):
                     raise ValueError("Empty field found")
 
                 price = float(row["PRICE_PER_KG"])
 
-                if price <= 0:
-                    raise ValueError("Price must be positive")
+                if not math.isfinite(price) or price <= 0:
+                    raise ValueError(
+                        "Price must be a finite positive number"
+                    )
 
                 datetime.strptime(row["PRICE_DATE"], "%Y-%m-%d")
 
@@ -52,6 +59,7 @@ def validate_commodity_prices():
 
     if invalid_records == 0:
         print("Validation completed successfully!")
+
 
 if __name__ == "__main__":
     validate_commodity_prices()

@@ -1,4 +1,3 @@
-
 import unittest
 import tempfile
 import csv
@@ -52,35 +51,48 @@ class TestCommodityPriceValidator(unittest.TestCase):
     def test_negative_price(self):
         record = self.valid_record.copy()
         record["PRICE_PER_KG"] = "-10"
-
         output = self.run_validator([record])
         self.assertIn("Invalid records: 1", output)
 
     def test_zero_price(self):
         record = self.valid_record.copy()
         record["PRICE_PER_KG"] = "0"
-
         output = self.run_validator([record])
         self.assertIn("Invalid records: 1", output)
 
     def test_invalid_price(self):
         record = self.valid_record.copy()
         record["PRICE_PER_KG"] = "abc"
-
         output = self.run_validator([record])
         self.assertIn("Invalid records: 1", output)
 
     def test_invalid_date(self):
         record = self.valid_record.copy()
         record["PRICE_DATE"] = "12-11-2026"
-
         output = self.run_validator([record])
         self.assertIn("Invalid records: 1", output)
 
     def test_empty_field(self):
         record = self.valid_record.copy()
         record["MARKET"] = ""
+        output = self.run_validator([record])
+        self.assertIn("Invalid records: 1", output)
 
+    def test_missing_value(self):
+        record = self.valid_record.copy()
+        del record["DATA_SOURCE"]
+        output = self.run_validator([record])
+        self.assertIn("Invalid records: 1", output)
+
+    def test_nan_price(self):
+        record = self.valid_record.copy()
+        record["PRICE_PER_KG"] = "NaN"
+        output = self.run_validator([record])
+        self.assertIn("Invalid records: 1", output)
+
+    def test_infinity_price(self):
+        record = self.valid_record.copy()
+        record["PRICE_PER_KG"] = "Infinity"
         output = self.run_validator([record])
         self.assertIn("Invalid records: 1", output)
 
@@ -90,7 +102,6 @@ class TestCommodityPriceValidator(unittest.TestCase):
             key: value for key, value in self.valid_record.items()
             if key in columns
         }
-
         output = self.run_validator([record], columns)
         self.assertIn("Required columns are missing", output)
 
